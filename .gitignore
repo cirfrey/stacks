@@ -1,0 +1,5 @@
+WSLDATA/*
+stacks/*/app/
+
+.env
+!env.example

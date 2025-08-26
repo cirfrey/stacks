@@ -1,0 +1,73 @@
+---
+volumes:
+  bitmagnet:
+  postgres:
+
+networks:
+  bitmagnet_internal:
+  default:
+    name: bitmagnet
+  proxy:
+    external: true
+
+services:
+  bitmagnet:
+    extends:
+      file: $COMPOSE_COMMON_DIR/proxy-common.yaml
+      service: proxy-common
+
+    hostname: bitmagnet
+    container_name: bitmagnet
+    image: ghcr.io/bitmagnet-io/bitmagnet:latest
+    ports:
+      # BitTorrent ports:
+      - "3334:3334/tcp"
+      - "3334:3334/udp"
+    restart: unless-stopped
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - TMDB_API_KEY=${TMDB_API_KEY}
+      - DHT_CRAWLER_SCALING_FATOR=${DHT_CRAWLER_SCALING_FATOR}
+    volumes: [ bitmagnet:/root/.config/bitmagnet ]
+    command:
+      - worker
+      - run
+      - --keys=http_server
+      - --keys=queue_server
+      # disable the next line to run without DHT crawler
+      - --keys=dht_crawler
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    networks:
+      - default,
+      - bitmagnet_internal
+    labels:
+      - traefik.http.routers.bitmagnet.rule=Host(`${BITMAGNET_DOMAIN}`)
+      - traefik.http.routers.bitmagnet.tls=true
+      - traefik.http.routers.bitmagnet.tls.certresolver=cloudflare
+      - traefik.http.routers.bitmagnet.entrypoints=websecure
+      - traefik.http.services.bitmagnet.loadbalancer.server.port=3333
+
+  postgres:
+    hostname: postgres
+    image: postgres:16-alpine
+    container_name: bitmagnet-postgres
+    volumes: [ postgres:/var/lib/postgresql/data ]
+    #ports: [ "5432:5432" ] # Expose this port if you'd like to dig around in the database
+    restart: unless-stopped
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=bitmagnet
+      - PGUSER=postgres
+    shm_size: 1g
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready
+      start_period: 20s
+      interval: 10s
+    # Make sure we don't expose this to other containers.
+    networks: [ bitmagnet_internal ]

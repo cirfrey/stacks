@@ -1,0 +1,28 @@
+# TODO: FIXME
+version: '3.8'
+services:
+  nginx-rtmps:
+    extends:
+      file: $COMPOSE_COMMON_DIR/proxy-common.yaml
+      service: proxy-common
+    image: jamiephonic/rtmps-hls-server:latest # Or another suitable image like thiagoeolima/nginx-rtmps
+    container_name: nginx-rtmps-server
+    restart: unless-stopped
+    ports:
+      - "1935:1935" # RTMP
+      #- "443:443" # HTTPS for RTMPS (if Stunnel is configured)
+    #volumes:
+      #- ./nginx.conf:/etc/nginx/nginx.conf:ro # Custom Nginx configuration
+      #- ./ssl:/etc/nginx/ssl:ro # SSL certificates for RTMPS
+    #environment:
+      # Optional environment variables for Nginx configuration, if using templating
+      #- NGINX_RTMP_PUSH_URL=rtmps://live.example.com/app/your_stream_key
+      # ... other relevant environment variables
+
+    labels:
+      - traefik.http.routers.dash.rule=Host(`${RTMPS_DOMAIN}`)
+      - traefik.http.services.dash.loadbalancer.server.port=8080
+
+networks:
+  proxy:
+    external: true

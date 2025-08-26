@@ -1,0 +1,34 @@
+---
+
+networks:
+    proxy:
+        external: true
+
+services:
+    glance:
+        extends:
+            file: $COMPOSE_COMMON_DIR/proxy-common.yaml
+            service: proxy-common
+
+        hostname: glance
+        container_name: glance
+        image: glanceapp/glance
+        restart: unless-stopped
+        volumes:
+            - ./config:/app/config
+            - ./assets:/app/assets
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+        environment:
+            - TZ=Etc/UTC
+            - WEATHER_REGION=${WEATHER_REGION}
+        env_file:
+            # Forward to use addresses on config files.
+            - ${COMPOSE_COMMON_DIR}/machines.media.properties
+            - ${COMPOSE_COMMON_DIR}/machines.misc.properties
+
+        labels:
+            - traefik.http.routers.glance.rule=Host(`${GLANCE_DOMAIN:?}`)
+            - traefik.http.routers.glance.tls=true
+            - traefik.http.routers.glance.tls.certresolver=cloudflare
+            - traefik.http.routers.glance.entrypoints=websecure
+            - traefik.http.services.glance.loadbalancer.server.port=8080

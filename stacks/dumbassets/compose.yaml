@@ -1,0 +1,30 @@
+---
+networks:
+  proxy:
+    external: true
+
+volumes:
+  data:
+
+services:
+  dumbassets:
+    extends:
+      file: ${COMPOSE_COMMON_DIR:?}/proxy-common.yaml
+      service: proxy-common
+
+    hostname: dumbassets
+    container_name: dumbassets
+    image: dumbwareio/dumbassets:latest
+    restart: unless-stopped
+    volumes:
+      - data:/app/data
+    environment:
+      TZ: Etc/UTC
+      SITE_TITLE: ${DUMBASSETS_SITE_TITLE:-Assets}
+
+    labels:
+        - traefik.http.routers.dumbassets.rule=Host(`${DUMBASSETS_DOMAIN:?}`)
+        - traefik.http.routers.dumbassets.tls=true
+        - traefik.http.routers.dumbassets.tls.certresolver=cloudflare
+        - traefik.http.routers.dumbassets.entrypoints=websecure
+        - traefik.http.services.dumbassets.loadbalancer.server.port=3000

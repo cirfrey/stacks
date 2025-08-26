@@ -1,0 +1,14 @@
+---
+services:
+  # Meant to be extended from.
+  proxy-common:
+    container_name: proxy-common
+    image: scratch
+    # Needed since the internal dns has a rewrite for ${TLD} => host.docker.internal
+    # and so we need to make sure we can access it.
+    extra_hosts:
+      - host.docker.internal=host-gateway
+    dns:
+      - ${PROXY_DNS_ADDR}
+    networks:
+      - proxy

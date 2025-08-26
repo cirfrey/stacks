@@ -1,0 +1,410 @@
+---
+x-extend-proxy-common: &extend-proxy-common
+  extends:
+    file: $COMPOSE_COMMON_DIR/proxy-common.yaml
+    service: proxy-common
+
+volumes:
+    common:
+
+    filebrowser_database:
+    deluge_config:
+    beets_config:
+    tdarr:
+
+    jellyfin_config:
+    jellyseerr_config:
+
+    prowlarr_config:
+    radarr_config:
+    sonarr_config:
+    lidarr_config:
+    slskd_config:
+
+networks:
+    bitmagnet:
+        external: true
+    proxy:
+        external: true
+
+services:
+
+### Utils
+
+    mediabrowser:
+        <<: *extend-proxy-common
+        container_name: mediabrowser
+        image: filebrowser/filebrowser
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - /mnt/d/DAW/REAPER/Render:/common/external/DAW
+            - ./static/reperm.sh:/common/reperm.sh
+            - ./static/filebrowser.json:/config/settings.json
+            - ./app/filebrowser.db:/database/filebrowser.db
+
+        networks:
+            default:
+            proxy:
+                ipv4_address: ${MEDIABROWSER_IP}
+        labels:
+            - traefik.http.routers.mediabrowser.rule=Host(`${MEDIABROWSER_DOMAIN}`)
+            - traefik.http.routers.mediabrowser.tls=true
+            - traefik.http.routers.mediabrowser.tls.certresolver=cloudflare
+            - traefik.http.routers.mediabrowser.entrypoints=websecure
+            - traefik.http.services.mediabrowser.loadbalancer.server.port=80
+
+        env_file: .env
+        user: $MEDIABROWSER_UID:$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /config   700 $MEDIABROWSER_UID:$MEDIA_GID
+              user: root
+            - command: /common/reperm.sh /database 700 $MEDIABROWSER_UID:$MEDIA_GID
+              user: root
+
+    deluge:
+        <<: *extend-proxy-common
+        hostname: deluge
+        container_name: deluge
+        image: lscr.io/linuxserver/deluge:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - deluge_config:/config
+
+        networks:
+            proxy:
+                ipv4_address: ${DELUGE_IP}
+        labels:
+            - traefik.http.routers.deluge.rule=Host(`${DELUGE_DOMAIN}`)
+            - traefik.http.routers.deluge.tls=true
+            - traefik.http.routers.deluge.tls.certresolver=cloudflare
+            - traefik.http.routers.deluge.entrypoints=websecure
+            - traefik.http.services.deluge.loadbalancer.server.port=8112
+
+        env_file: .env
+        environment:
+            - PUID=$DELUGE_UID
+            - PGID=$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /config 700 $DELUGE_UID:$MEDIA_GID
+              user: root
+
+    # TODO: FIXME
+    # beets:
+    #     <<: *extend-proxy-common
+    #     hostname: beets
+    #     container_name: beets
+    #     image: lscr.io/linuxserver/beets:latest
+    #     volumes:
+    #         - common:/common:rw
+    #         - ./static/reperm.sh:/common/reperm.sh
+    #         - beets_config:/config:rw
+    #         - ./static/beets.yaml:/config/config.yaml
+    #     env_file: .env
+    #     environment:
+    #         - PUID=$BEETS_UID
+    #         - PGID=$MEDIA_GID
+    #     post_start:
+    #         - command: /common/reperm.sh /config 700 $BEETS_UID:$MEDIA_GID
+    #            user: root
+    #
+    #     networks:
+    #         proxy:
+    #             ipv4_address: ${BEETS_IP}
+    #     labels:
+    #         - traefik.http.routers.beets.rule=Host(`${BEETS_DOMAIN}`)
+    #         - traefik.http.routers.beets.tls=true
+    #         - traefik.http.routers.beets.tls.certresolver=cloudflare
+    #         - traefik.http.routers.beets.entrypoints=websecure
+    #         - traefik.http.services.beets.loadbalancer.server.port=8337
+
+### Media
+
+    jellyfin:
+        <<: *extend-proxy-common
+        hostname: jellyfin
+        container_name: jellyfin
+        image: lscr.io/linuxserver/jellyfin:latest
+        restart: unless-stopped
+        group_add: # by id as these may not exist within the container. Needed to provide permissions to the VAAPI Devices
+            - '107' #render
+            - '44' #video
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - jellyfin_config:/config
+            - /mnt/d/DAW/REAPER/Render:/external/DAW
+            - /mnt/d/DAW/REAPER (old):/external/DAW_OLD
+
+        networks:
+            proxy:
+                ipv4_address: ${JELLYFIN_IP}
+        labels:
+            - traefik.http.routers.jellyfin.rule=Host(`${JELLYFIN_DOMAIN}`)
+            - traefik.http.routers.jellyfin.tls=true
+            - traefik.http.routers.jellyfin.tls.certresolver=cloudflare
+            - traefik.http.routers.jellyfin.entrypoints=websecure
+            - traefik.http.services.jellyfin.loadbalancer.server.port=8096
+
+        env_file: .env
+        environment:
+            - PUID=$JELLYFIN_UID
+            - PGID=$MEDIA_GID
+            - REPERM_FOLDER=/config
+            - REPERM_MODE=700
+
+    jf-vue:
+        <<: *extend-proxy-common
+        hostname: jf-vue
+        container_name: jf-vue
+        image: ghcr.io/jellyfin/jellyfin-vue:unstable.2023-08-17.004ed06
+        restart: unless-stopped
+
+        labels:
+            - traefik.http.routers.jf-vue.rule=Host(`${JELLYFIN_VUE_DOMAIN}`) || Host(`${TLD}`)
+            - traefik.http.routers.jf-vue.tls=true
+            - traefik.http.routers.jf-vue.tls.certresolver=cloudflare
+            - traefik.http.routers.jf-vue.entrypoints=websecure
+            - traefik.http.services.jf-vue.loadbalancer.server.port=80
+
+        environment:
+            - DEFAULT_SERVERS=https://${JELLYFIN_DOMAIN}
+            - DISABLE_SERVER_SELECTION=1
+
+    jellyseerr:
+        <<: *extend-proxy-common
+        hostname: jellyseerr
+        container_name: jellyseerr
+        image: fallenbagel/jellyseerr:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - jellyseerr_config:/app/config
+
+        healthcheck:
+            test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/status || exit 1
+            start_period: 20s
+            timeout: 3s
+            interval: 15s
+            retries: 3
+
+        networks:
+            proxy:
+                ipv4_address: ${JELLYSEERR_IP}
+        labels:
+            - traefik.http.routers.jellyseerr.rule=Host(`${JELLYSEERR_DOMAIN}`)
+            - traefik.http.routers.jellyseerr.tls=true
+            - traefik.http.routers.jellyseerr.tls.certresolver=cloudflare
+            - traefik.http.routers.jellyseerr.entrypoints=websecure
+            - traefik.http.services.jellyseerr.loadbalancer.server.port=5055
+
+        env_file: .env
+        environment:
+            - PUID=$JELLYSEERR_UID
+            - PGID=$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /app/config 700 $JELLYSEERR_UID:$MEDIA_GID
+              user: root
+
+    feishin:
+        <<: *extend-proxy-common
+        container_name: feishin
+        image: ghcr.io/jeffvli/feishin:latest
+        restart: unless-stopped
+
+        networks:
+            proxy:
+                ipv4_address: ${FEISHIN_IP}
+        labels:
+            - traefik.http.routers.feishin.rule=Host(`${FEISHIN_DOMAIN}`)
+            - traefik.http.routers.feishin.tls=true
+            - traefik.http.routers.feishin.tls.certresolver=cloudflare
+            - traefik.http.routers.feishin.entrypoints=websecure
+            - traefik.http.services.feishin.loadbalancer.server.port=9180
+
+        env_file: .env
+        environment:
+            - SERVER_NAME=jellyfin # pre defined server name
+            - SERVER_LOCK=true # When true AND name/type/url are set, only username/password can be toggled
+            - SERVER_TYPE=jellyfin # navidrome also works
+            - SERVER_URL=https://${JELLYFIN_DOMAIN} # http://address:port
+            - PUID=$FEISHIN_UID
+            - PGID=$MEDIA_GID
+            - UMASK=002
+
+### Download orchestration
+
+    prowlarr:
+        <<: *extend-proxy-common
+        hostname: prowlarr
+        container_name: prowlarr
+        image: lscr.io/linuxserver/prowlarr:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - prowlarr_config:/config
+
+        networks:
+            bitmagnet:
+            proxy:
+                ipv4_address: ${PROWLARR_IP}
+        labels:
+            - traefik.http.routers.prowlarr.rule=Host(`${PROWLARR_DOMAIN}`)
+            - traefik.http.routers.prowlarr.tls=true
+            - traefik.http.routers.prowlarr.tls.certresolver=cloudflare
+            - traefik.http.routers.prowlarr.entrypoints=websecure
+            - traefik.http.services.prowlarr.loadbalancer.server.port=9696
+
+        env_file: .env
+        environment:
+            - PUID=$PROWLARR_UID
+            - PGID=$MEDIA_GID
+            - REPERM_FOLDER=/config
+            - REPERM_MODE=700
+        post_start:
+            - command: /common/reperm.sh
+              user: root
+
+    radarr:
+        <<: *extend-proxy-common
+        hostname: radarr
+        container_name: radarr
+        image: lscr.io/linuxserver/radarr:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - radarr_config:/config
+
+        networks:
+            proxy:
+                ipv4_address: ${RADARR_IP}
+        labels:
+            - traefik.http.routers.radarr.rule=Host(`${RADARR_DOMAIN}`)
+            - traefik.http.routers.radarr.tls=true
+            - traefik.http.routers.radarr.tls.certresolver=cloudflare
+            - traefik.http.routers.radarr.entrypoints=websecure
+            - traefik.http.services.radarr.loadbalancer.server.port=7878
+
+        env_file: .env
+        environment:
+            - PUID=$RADARR_UID
+            - PGID=$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /config 700 $RADARR_UID:$MEDIA_GID
+              user: root
+
+    sonarr:
+        <<: *extend-proxy-common
+        hostname: sonarr
+        container_name: sonarr
+        image: lscr.io/linuxserver/sonarr:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - sonarr_config:/config
+
+        networks:
+            proxy:
+                ipv4_address: ${SONARR_IP}
+        labels:
+            - traefik.http.routers.sonarr.rule=Host(`${SONARR_DOMAIN}`)
+            - traefik.http.routers.sonarr.tls=true
+            - traefik.http.routers.sonarr.tls.certresolver=cloudflare
+            - traefik.http.routers.sonarr.entrypoints=websecure
+            - traefik.http.services.sonarr.loadbalancer.server.port=8989
+
+        env_file: .env
+        environment:
+            - PUID=$SONARR_UID
+            - PGID=$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /config 700 $SONARR_UID:$MEDIA_GID
+              user: root
+
+    lidarr:
+        <<: *extend-proxy-common
+        hostname: lidarr
+        container_name: lidarr
+        #image: lscr.io/linuxserver/lidarr:latest
+        #image: ghcr.io/hotio/lidarr:pr-plugins
+        image: blampe/lidarr
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - lidarr_config:/config
+
+        networks:
+            proxy:
+                ipv4_address: ${LIDARR_IP}
+        labels:
+            - traefik.http.routers.lidarr.rule=Host(`${LIDARR_DOMAIN}`)
+            - traefik.http.routers.lidarr.tls=true
+            - traefik.http.routers.lidarr.tls.certresolver=cloudflare
+            - traefik.http.routers.lidarr.entrypoints=websecure
+            - traefik.http.services.lidarr.loadbalancer.server.port=8686
+
+        env_file: .env
+        environment:
+            - PUID=$LIDARR_UID
+            - PGID=$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /config 700 $LIDARR_UID:$MEDIA_GID
+              user: root
+
+    slskd:
+        <<: *extend-proxy-common
+        hostname: slskd
+        container_name: slskd
+        image: slskd/slskd
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - slskd_config:/app
+
+        networks:
+            default:
+            proxy:
+                ipv4_address: ${SLSKD_IP}
+        labels:
+            - traefik.http.routers.slskd.rule=Host(`${SLSKD_DOMAIN}`)
+            - traefik.http.routers.slskd.tls=true
+            - traefik.http.routers.slskd.tls.certresolver=cloudflare
+            - traefik.http.routers.slskd.entrypoints=websecure
+            - traefik.http.services.slskd.loadbalancer.server.port=5030
+
+        env_file: .env
+        environment:
+            - SLSKD_REMOTE_CONFIGURATION=true
+        user: $SLSKD_UID:$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /app 700 $SLSKD_UID:$MEDIA_GID
+              user: root
+
+    soularr:
+        <<: *extend-proxy-common
+        hostname: soularr
+        container_name: soularr
+        image: mrusse08/soularr:latest
+        restart: unless-stopped
+        volumes:
+            - common:/common
+            - ./static/reperm.sh:/common/reperm.sh
+            - ./static/soularr_config.ini:/data/config.ini
+
+        networks:
+            proxy:
+                ipv4_address: ${SOULARR_IP}
+
+        env_file: .env
+        user: $SOULARR_UID:$MEDIA_GID
+        post_start:
+            - command: /common/reperm.sh /data 700 $SOULARR_UID:$MEDIA_GID
+              user: root

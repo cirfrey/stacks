@@ -1,0 +1,86 @@
+x-extend-proxy-common: &extend-proxy-common
+  extends:
+    file: $COMPOSE_COMMON_DIR/proxy-common.yaml
+    service: proxy-common
+
+volumes:
+  adguard_work:
+  certs:
+
+networks:
+  default:
+    name: proxy-internal
+
+  # Don't forget to run `setup.sh`.
+  proxy:
+    external: true
+
+services:
+  adguardhome:
+    <<: *extend-proxy-common
+    hostname: adguardhome
+    container_name: adguardhome
+    image: adguard/adguardhome
+    restart: unless-stopped
+    # ports:
+    #   - 53:53/tcp # Plain dns over tcp
+    #   - 53:53/udp # Plain dns over udp
+    #   During initial config don't forget to set the port to 81.
+    #   - 81:81 # Dashboard port.
+    #   - 3000:3000 # Initial config.
+    volumes:
+      - ./static/adguardhome:/opt/adguardhome/conf # app configuration
+      - adguard_work:/opt/adguardhome/work # app working directory
+
+    labels:
+      - traefik.http.routers.adguard.rule=Host(`${ADGUARD_DOMAIN}`)
+      - traefik.http.routers.adguard.tls=true
+      - traefik.http.routers.adguard.tls.certresolver=cloudflare
+      - traefik.http.routers.adguard.entrypoints=websecure
+      - traefik.http.services.adguard.loadbalancer.server.port=81
+    networks:
+      proxy:
+        ipv4_address: ${PROXY_DNS_ADDR}
+
+  traefik:
+    <<: *extend-proxy-common
+    hostname: traefik
+    container_name: traefik
+    image: traefik:v3.5
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - certs:/var/traefik/certs
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --api.dashboard=true
+      - --api.insecure=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entryPoint.to=websecure
+      - --entrypoints.web.http.redirections.entryPoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesResolvers.cloudflare.acme.email=${CF_ACME_EMAIL}
+      - --certificatesResolvers.cloudflare.acme.storage=/var/traefik/certs/cloudflare-acme.json
+      - --certificatesResolvers.cloudflare.acme.caServer=https://acme-v02.api.letsencrypt.org/directory # prod.
+      #- --certificatesResolvers.cloudflare.acme.caServer= https://acme-staging-v02.api.letsencrypt.org/directory # staging.
+      - --certificatesResolvers.cloudflare.acme.keyType=EC256
+      - --certificatesResolvers.cloudflare.acme.dnsChallenge.provider=cloudflare
+      - --certificatesResolvers.cloudflare.acme.dnsChallenge.resolvers=1.1.1.1:53,8.8.8.8:53
+      - --providers.docker.endpoint=unix:///var/run/docker.sock
+      - --providers.docker.network=proxy
+
+    env_file: .env
+
+    labels:
+      - traefik.http.routers.traefik.rule=Host(`${TRAEFIK_DOMAIN}`)
+      - traefik.http.routers.traefik.tls=true
+      - traefik.http.routers.traefik.tls.certresolver=cloudflare
+      - traefik.http.routers.traefik.entrypoints=websecure
+      - traefik.http.services.traefik.loadbalancer.server.port=8080
+    networks:
+      proxy:
+        ipv4_address: ${PROXY_ADDR}
